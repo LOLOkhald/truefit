@@ -348,7 +348,15 @@
                     <div><label class="block text-xs text-gray-400 mb-1">المقاسات</label><input id="pSizes" type="text" value="S, M, L, XL" class="w-full bg-[#0b0b0b] border border-tfBorder rounded-xl px-3 py-2 font-inter"></div>
                     <div><label class="block text-xs text-gray-400 mb-1">الألوان</label><input id="pColors" type="text" value="أسود" class="w-full bg-[#0b0b0b] border border-tfBorder rounded-xl px-3 py-2"></div>
                 </div>
-                <div><label class="block text-xs text-gray-400 mb-1">روابط صور المنتج (كل رابط في سطر)</label><textarea id="pImages" rows="3" class="w-full bg-[#0b0b0b] border border-tfBorder rounded-xl p-3 font-inter text-xs"></textarea></div>
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">روابط صور المنتج (كل رابط في سطر)</label>
+                    <textarea id="pImages" rows="3" class="w-full bg-[#0b0b0b] border border-tfBorder rounded-xl p-3 font-inter text-xs"></textarea>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <input type="file" id="pUploadFiles" accept="image/*" multiple class="hidden">
+                        <button type="button" id="pUploadBtn" onclick="document.getElementById('pUploadFiles').click()" class="px-4 py-2 rounded-xl bg-[#222] hover:bg-[#333] border border-tfBorder text-xs font-bold text-tfGold transition">رفع صور من الموبايل</button>
+                        <span id="pUploadStatus" class="text-xs text-gray-400"></span>
+                    </div>
+                </div>
                 <div><label class="block text-xs text-gray-400 mb-1">وصف المنتج</label><textarea id="pDesc" rows="2" class="w-full bg-[#0b0b0b] border border-tfBorder rounded-xl p-3"></textarea></div>
                 <div class="flex gap-2 pt-2"><button type="submit" class="flex-1 bg-tfGold text-black font-black py-3 rounded-xl">حفظ المنتج</button><button type="button" onclick="closeModal('productModal')" class="px-6 bg-[#222] rounded-xl font-bold">إلغاء</button></div>
             </form>
@@ -417,6 +425,9 @@
             measurementId: "G-P30B648V1G"
         };
 
+        const CLOUDINARY_CLOUD_NAME = "coz1bugt";
+        const CLOUDINARY_UPLOAD_PRESET = "truefit_unsigned";
+
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
         const auth = getAuth(app);
@@ -470,6 +481,44 @@
                     storeData.orders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
                     renderDashboard();
                 });
+            }
+        });
+
+        const uploadInput = document.getElementById('pUploadFiles');
+        const uploadBtn = document.getElementById('pUploadBtn');
+        const uploadStatus = document.getElementById('pUploadStatus');
+        const imagesTextarea = document.getElementById('pImages');
+
+        uploadInput?.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files || []);
+            if (!files.length) return;
+            uploadBtn.disabled = true;
+            uploadStatus.textContent = `جاري رفع ${files.length} صورة...`;
+            const uploadedUrls = [];
+            try {
+                for (const file of files) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+                    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.secure_url) throw new Error(data?.error?.message || 'فشل الرفع');
+                    uploadedUrls.push(data.secure_url);
+                }
+                const current = imagesTextarea.value.trim();
+                imagesTextarea.value = [current, ...uploadedUrls].filter(Boolean).join('\n');
+                uploadStatus.textContent = `تم رفع ${uploadedUrls.length} صورة بنجاح ✓`;
+                showToast('تم رفع الصور وإضافة روابطها ✓');
+            } catch (err) {
+                console.error(err);
+                uploadStatus.textContent = 'حصل خطأ أثناء الرفع، جرب تاني';
+                showToast('فشل رفع الصورة');
+            } finally {
+                uploadBtn.disabled = false;
+                uploadInput.value = '';
             }
         });
 
@@ -722,7 +771,9 @@
             document.getElementById('pCost').value = p ? (p.cost || 0) : 0; document.getElementById('pStock').value = p ? p.stock : 10;
             document.getElementById('pNote').value = p ? (p.note || '') : ''; document.getElementById('pSizes').value = p ? (p.sizes || []).join(', ') : 'S, M, L, XL';
             document.getElementById('pColors').value = p ? (p.colors || []).join(', ') : 'أسود'; document.getElementById('pImages').value = p ? (p.images || []).join('\n') : '';
-            document.getElementById('pDesc').value = p ? (p.desc || '') : ''; openModal('productModal');
+            document.getElementById('pDesc').value = p ? (p.desc || '') : '';
+            if (uploadStatus) uploadStatus.textContent = '';
+            openModal('productModal');
         };
         window.saveProduct = async (e) => {
             e.preventDefault(); const id = document.getElementById('pId').value || ('TF-' + Math.floor(100 + Math.random() * 899));
